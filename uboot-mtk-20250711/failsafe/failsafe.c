@@ -900,6 +900,7 @@ static const char *select_js_file(const char *uri)
 		"console_js.js",
 		"env_js.js",
 		"flash_js.js",
+		"mac_js.js",
 		"settings_js.js",
 		NULL
 	};
@@ -1142,10 +1143,14 @@ int start_web_failsafe(void)
 #ifdef CONFIG_WEBUI_FAILSAFE_FLASH
 	httpd_register_uri_handler(inst, "/flash.html", &html_handler, NULL);
 	httpd_register_uri_handler(inst, "/flash_js.js", &js_handler, NULL);
+	httpd_register_uri_handler(inst, "/mac.html", &html_handler, NULL);
+	httpd_register_uri_handler(inst, "/mac_js.js", &js_handler, NULL);
 	httpd_register_uri_handler(inst, "/flash/read", &flash_handler, NULL);
 	httpd_register_uri_handler(inst, "/flash/write", &flash_handler, NULL);
 	httpd_register_uri_handler(inst, "/flash/erase", &flash_handler, NULL);
 	httpd_register_uri_handler(inst, "/flash/restore", &flash_handler, NULL);
+	httpd_register_uri_handler(inst, "/factory-mac/read", &mac_handler, NULL);
+	httpd_register_uri_handler(inst, "/factory-mac/write", &mac_handler, NULL);
 #endif
 #ifdef CONFIG_WEBUI_FAILSAFE_ENV
 	httpd_register_uri_handler(inst, "/env.html", &html_handler, NULL);

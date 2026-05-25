@@ -126,7 +126,11 @@ struct udevice *eth_get_dev(void)
 void eth_set_dev(struct udevice *dev)
 {
 	if (dev && !device_active(dev)) {
+		printf("ethdiag: eth_set_dev probe %s seq=%d\n",
+		       dev->name, dev_seq(dev));
 		eth_errno = device_probe(dev);
+		printf("ethdiag: eth_set_dev probe %s ret=%d\n",
+		       dev->name, eth_errno);
 		if (eth_errno)
 			dev = NULL;
 	}
@@ -478,6 +482,7 @@ int eth_initialize(void)
 	int num_devices = 0;
 	struct udevice *dev;
 
+	printf("ethdiag: eth_initialize enter\n");
 	eth_common_init();
 
 	/*
@@ -486,7 +491,10 @@ int eth_initialize(void)
 	 * This is accomplished by attempting to probe each device and calling
 	 * their write_hwaddr() operation.
 	 */
+	printf("ethdiag: uclass_first_device_check enter\n");
 	uclass_first_device_check(UCLASS_ETH, &dev);
+	printf("ethdiag: uclass_first_device_check leave dev=%s\n",
+	       dev ? dev->name : "NULL");
 	if (!dev) {
 		log_err("No ethernet found.\n");
 		bootstage_error(BOOTSTAGE_ID_NET_ETH_START);
@@ -505,6 +513,8 @@ int eth_initialize(void)
 
 		bootstage_mark(BOOTSTAGE_ID_NET_ETH_INIT);
 		do {
+			printf("ethdiag: visit dev %s seq=%d active=%d\n",
+			       dev->name, dev_seq(dev), device_active(dev));
 			if (device_active(dev)) {
 				if (num_devices)
 					printf(", ");
@@ -519,7 +529,11 @@ int eth_initialize(void)
 
 			if (device_active(dev))
 				num_devices++;
+			printf("ethdiag: uclass_next_device_check from %s\n",
+			       dev->name);
 			uclass_next_device_check(&dev);
+			printf("ethdiag: uclass_next_device_check leave dev=%s\n",
+			       dev ? dev->name : "NULL");
 		} while (dev);
 
 		if (!num_devices)

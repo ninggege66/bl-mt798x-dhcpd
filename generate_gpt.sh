@@ -22,8 +22,8 @@ else
 fi
 
 # Check if Python is installed on the system
-echo "Trying python2.7..."
-command -v python2.7
+echo "Trying python3..."
+command -v python3
 [ "$?" != "0" ] && { echo "Error: Python2.7 is not installed on this system."; exit 0; }
 
 echo "Using GPT tools from: $tools_folder"
@@ -61,7 +61,7 @@ if [ "$SHOW" = "1" ]; then
         echo "=============================="
         echo
 
-        python2.7 "$tools_folder/mtk_gpt.py" --show "$bin_file" > "$output_file"
+        python3 "$tools_folder/mtk_gpt.py" --show "$bin_file" > "$output_file"
 
         if [ -f "$output_file" ]; then
             echo "Done: $filename, info written to: $output_file"
@@ -96,10 +96,10 @@ else
         echo
 
         if [ "$SDMMC" = "1" ]; then
-            python2.7 "$tools_folder/mtk_gpt.py" --i "$json_file" --o "$output_file_sdmmc" --sdmmc
+            python3 "$tools_folder/mtk_gpt.py" --i "$json_file" --o "$output_file_sdmmc" --sdmmc || { fail_count=$((fail_count + 1)); continue; }
             built_out_file_raw="$output_file_sdmmc"
         else
-            python2.7 "$tools_folder/mtk_gpt.py" --i "$json_file" --o "$output_file"
+            python3 "$tools_folder/mtk_gpt.py" --i "$json_file" --o "$output_file" || { fail_count=$((fail_count + 1)); continue; }
             built_out_file_raw="$output_file"
         fi
 
@@ -110,7 +110,7 @@ else
             python3 "$tools_folder/partition_layout.py" --i "$json_file" --o "$output_png" --title
         fi
 
-        if [ -f "$built_out_file_raw" ]; then
+        if [ -s "$built_out_file_raw" ]; then
             gpt_md5=$(md5sum "$built_out_file_raw" | awk '{print $1}')
             built_base=$(basename -- "$built_out_file_raw")
             built_name_no_extension="${built_base%.*}"

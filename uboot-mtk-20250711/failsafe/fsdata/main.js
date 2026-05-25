@@ -648,6 +648,7 @@ function ensureSidebar() {
     systemSection.appendChild(systemTitle);
     systemSection.appendChild(createNavLink("/backup.html", "nav.backup", "backup"));
     systemSection.appendChild(createNavLink("/flash.html", "nav.flash", "flash"));
+    systemSection.appendChild(createNavLink("/mac.html", "nav.mac", "mac"));
     systemSection.appendChild(createNavLink("/env.html", "nav.env", "env"));
     systemSection.appendChild(createNavLink("/console.html", "nav.console", "console"));
     systemSection.appendChild(createNavLink("/reboot.html", "nav.reboot", "reboot"));
@@ -886,6 +887,7 @@ function appInit(pageName) {
     (pageName === "index" || pageName === "initramfs") && getmtdlayoutlist();
     pageName === "backup" && typeof backupInit === "function" && backupInit();
     pageName === "flash" && typeof flashInit === "function" && flashInit();
+    pageName === "mac" && typeof macInit === "function" && macInit();
     pageName === "console" && typeof consoleInit === "function" && consoleInit();
     pageName === "env" && typeof envInit === "function" && envInit()
     pageName === "settings" && typeof settingsInit === "function" && settingsInit();

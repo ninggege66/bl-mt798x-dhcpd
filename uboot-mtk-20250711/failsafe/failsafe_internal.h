@@ -73,6 +73,9 @@ void backup_handler(enum httpd_uri_handler_status status,
 void flash_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
 	struct httpd_response *response);
+void mac_handler(enum httpd_uri_handler_status status,
+	struct httpd_request *request,
+	struct httpd_response *response);
 #endif
 
 #endif /* _FAILSAFE_INTERNAL_H_ */

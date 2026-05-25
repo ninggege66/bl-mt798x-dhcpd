@@ -16,6 +16,7 @@
 #include <linux/kernel.h>
 #include <linux/string.h>
 #include <linux/ctype.h>
+#include <time.h>
 #include <vsprintf.h>
 #include <net/mtk_httpd.h>
 
@@ -1167,6 +1168,356 @@ static const char *flash_detect_op(struct httpd_request *request)
 		return "erase";
 
 	return NULL;
+}
+
+#define FACTORY_MAC_COUNT	4
+#define FACTORY_MAC_LEN		6
+
+struct factory_mac_item {
+	const char *name;
+	const char *label;
+	u64 offset;
+};
+
+static const struct factory_mac_item factory_mac_items[FACTORY_MAC_COUNT] = {
+	{ "eth0", "2.5G Ethernet 1", 0x04 },
+	{ "eth1", "2.5G Ethernet 2", 0x0a },
+	{ "wifi0", "Wi-Fi 1", 0x24 },
+	{ "wifi1", "Wi-Fi 2", 0x2a },
+};
+
+static int factory_mac_rw(struct flash_target *t, u64 offset, u8 *mac, bool write)
+{
+	if (!t || !mac || offset + FACTORY_MAC_LEN > t->size)
+		return -EINVAL;
+
+	if (t->src == BACKUP_SRC_MTD) {
+#ifdef CONFIG_MTD
+		if (write)
+			return flash_mtd_update_range(t->mtd, offset, mac, FACTORY_MAC_LEN);
+		{
+			size_t readsz = 0;
+			int ret = mtd_read_skip_bad(t->mtd, offset, FACTORY_MAC_LEN,
+				t->mtd->size - offset, &readsz, mac);
+
+			if (ret || readsz != FACTORY_MAC_LEN)
+				return ret ? ret : -EIO;
+			return 0;
+		}
+#else
+		return -ENODEV;
+#endif
+	}
+
+#ifdef CONFIG_MTK_BOOTMENU_MMC
+	{
+		u64 blk_start = offset & ~(u64)0x1ff;
+		u32 blk_off = (u32)(offset - blk_start);
+		u8 *buf;
+		int ret;
+
+		buf = malloc(512);
+		if (!buf)
+			return -ENOMEM;
+
+		ret = mmc_read_generic(CONFIG_MTK_BOOTMENU_MMC_DEV_INDEX, 0,
+			t->base + blk_start, buf, 512);
+		if (ret) {
+			free(buf);
+			return ret;
+		}
+
+		if (write) {
+			memcpy(buf + blk_off, mac, FACTORY_MAC_LEN);
+			ret = mmc_write_generic(CONFIG_MTK_BOOTMENU_MMC_DEV_INDEX, 0,
+				t->base + blk_start, FLASH_EDIT_MAX_WRITE,
+				buf, 512, true);
+			free(buf);
+			return ret;
+		}
+
+		memcpy(mac, buf + blk_off, FACTORY_MAC_LEN);
+		free(buf);
+		return 0;
+	}
+#else
+	return -ENODEV;
+#endif
+}
+
+static bool factory_mac_valid(const u8 *mac)
+{
+	bool all_zero = true, all_ff = true;
+	int i;
+
+	if (!mac || (mac[0] & 0x01))
+		return false;
+
+	for (i = 0; i < FACTORY_MAC_LEN; i++) {
+		if (mac[i] != 0x00)
+			all_zero = false;
+		if (mac[i] != 0xff)
+			all_ff = false;
+	}
+
+	return !all_zero && !all_ff;
+}
+
+static void factory_mac_to_text(const u8 *mac, char *out, size_t out_sz)
+{
+	snprintf(out, out_sz, "%02x:%02x:%02x:%02x:%02x:%02x",
+		mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+}
+
+static int factory_mac_hexval(char c)
+{
+	if (c >= '0' && c <= '9')
+		return c - '0';
+	if (c >= 'a' && c <= 'f')
+		return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F')
+		return c - 'A' + 10;
+	return -1;
+}
+
+static int factory_mac_parse(const char *text, u8 *mac)
+{
+	int i;
+
+	if (!text || !mac)
+		return -EINVAL;
+
+	if (strlen(text) != 17)
+		return -EINVAL;
+
+	for (i = 0; i < FACTORY_MAC_LEN; i++) {
+		int hi = factory_mac_hexval(text[i * 3]);
+		int lo = factory_mac_hexval(text[i * 3 + 1]);
+
+		if (hi < 0 || lo < 0)
+			return -EINVAL;
+		if (i < FACTORY_MAC_LEN - 1 && text[i * 3 + 2] != ':')
+			return -EINVAL;
+
+		mac[i] = (hi << 4) | lo;
+	}
+
+	return factory_mac_valid(mac) ? 0 : -EINVAL;
+}
+
+static void factory_mac_add(const u8 *base, int add, u8 *out)
+{
+	u32 nic;
+
+	memcpy(out, base, FACTORY_MAC_LEN);
+	nic = ((u32)base[3] << 16) | ((u32)base[4] << 8) | base[5];
+	nic = (nic + add) & 0xffffff;
+	out[0] = (out[0] | 0x02) & 0xfe;
+	out[3] = (nic >> 16) & 0xff;
+	out[4] = (nic >> 8) & 0xff;
+	out[5] = nic & 0xff;
+}
+
+static void factory_mac_generate(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN])
+{
+	u8 base[FACTORY_MAC_LEN];
+	ulong seed = get_timer(0);
+	int i;
+
+	base[0] = 0x02;
+	base[1] = 0x00;
+	base[2] = 0x00;
+	base[3] = (seed >> 16) & 0xff;
+	base[4] = (seed >> 8) & 0xff;
+	base[5] = seed & 0xff;
+
+	if (!base[3] && !base[4] && !base[5])
+		base[5] = 1;
+
+	for (i = 0; i < FACTORY_MAC_COUNT; i++)
+		factory_mac_add(base, i, macs[i]);
+}
+
+static bool factory_mac_duplicate(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN])
+{
+	int i, j;
+
+	for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+		for (j = i + 1; j < FACTORY_MAC_COUNT; j++) {
+			if (!memcmp(macs[i], macs[j], FACTORY_MAC_LEN))
+				return true;
+		}
+	}
+
+	return false;
+}
+
+static const char *factory_mac_detect_op(struct httpd_request *request)
+{
+	const char *uri;
+
+	if (!request || !request->urih || !request->urih->uri)
+		return NULL;
+
+	uri = request->urih->uri;
+	if (!strcmp(uri, "/factory-mac/read"))
+		return "read";
+	if (!strcmp(uri, "/factory-mac/write"))
+		return "write";
+
+	return NULL;
+}
+
+static char *factory_mac_build_json(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN],
+	bool generated)
+{
+	char *json, m[FACTORY_MAC_COUNT][18];
+	size_t pos = 0;
+	int i;
+
+	json = malloc(1024);
+	if (!json)
+		return NULL;
+
+	for (i = 0; i < FACTORY_MAC_COUNT; i++)
+		factory_mac_to_text(macs[i], m[i], sizeof(m[i]));
+
+	pos += snprintf(json + pos, 1024 - pos,
+		"{\"ok\":true,\"partition\":\"factory\",\"generated\":%s,\"items\":[",
+		generated ? "true" : "false");
+
+	for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+		pos += snprintf(json + pos, 1024 - pos,
+			"%s{\"name\":\"%s\",\"label\":\"%s\",\"offset\":\"0x%llx\",\"length\":6,\"mac\":\"%s\"}",
+			i ? "," : "", factory_mac_items[i].name, factory_mac_items[i].label,
+			(unsigned long long)factory_mac_items[i].offset, m[i]);
+	}
+
+	snprintf(json + pos, 1024 - pos, "]}\n");
+	return json;
+}
+
+void mac_handler(enum httpd_uri_handler_status status,
+	struct httpd_request *request,
+	struct httpd_response *response)
+{
+	struct httpd_form_value *opv;
+	struct flash_target tgt;
+	const char *op = NULL;
+	u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN];
+	bool valid = true, generated = false;
+	char *json;
+	int i, ret;
+
+	if (status == HTTP_CB_CLOSED) {
+		free(response->session_data);
+		response->session_data = NULL;
+		return;
+	}
+
+	if (status != HTTP_CB_NEW)
+		return;
+
+	if (!request || request->method != HTTP_POST) {
+		flash_reply_json(response, 405,
+			"{\"ok\":false,\"error\":\"method\"}\n", NULL);
+		return;
+	}
+
+	opv = httpd_request_find_value(request, "op");
+	if (opv && opv->data)
+		op = opv->data;
+	if (!op)
+		op = factory_mac_detect_op(request);
+	if (!op) {
+		flash_reply_json(response, 400,
+			"{\"ok\":false,\"error\":\"no_op\"}\n", NULL);
+		return;
+	}
+
+	ret = flash_open_target("auto", "factory", &tgt);
+	if (ret) {
+		flash_reply_json(response, 404,
+			"{\"ok\":false,\"error\":\"factory_not_found\"}\n", NULL);
+		return;
+	}
+
+	if (!strcmp(op, "read")) {
+		for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+			ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], false);
+			if (ret || !factory_mac_valid(macs[i]))
+				valid = false;
+		}
+
+		if (!valid) {
+			factory_mac_generate(macs);
+			for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+				ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], true);
+				if (ret) {
+					flash_close_target(&tgt);
+					flash_reply_json(response, 500,
+						"{\"ok\":false,\"error\":\"auto_write_failed\"}\n", NULL);
+					return;
+				}
+			}
+			generated = true;
+		}
+
+		json = factory_mac_build_json(macs, generated);
+		flash_close_target(&tgt);
+		if (!json) {
+			flash_reply_json(response, 500,
+				"{\"ok\":false,\"error\":\"no_mem\"}\n", NULL);
+			return;
+		}
+		flash_reply_json(response, 200, json, json);
+		return;
+	}
+
+	if (!strcmp(op, "write")) {
+		for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+			struct httpd_form_value *v =
+				httpd_request_find_value(request, factory_mac_items[i].name);
+
+			if (!v || !v->data || factory_mac_parse(v->data, macs[i])) {
+				flash_close_target(&tgt);
+				flash_reply_json(response, 400,
+					"{\"ok\":false,\"error\":\"invalid_mac\"}\n", NULL);
+				return;
+			}
+		}
+
+		if (factory_mac_duplicate(macs)) {
+			flash_close_target(&tgt);
+			flash_reply_json(response, 400,
+				"{\"ok\":false,\"error\":\"duplicate_mac\"}\n", NULL);
+			return;
+		}
+
+		for (i = 0; i < FACTORY_MAC_COUNT; i++) {
+			ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], true);
+			if (ret) {
+				flash_close_target(&tgt);
+				flash_reply_json(response, 500,
+					"{\"ok\":false,\"error\":\"write_failed\"}\n", NULL);
+				return;
+			}
+		}
+
+		json = factory_mac_build_json(macs, false);
+		flash_close_target(&tgt);
+		if (!json) {
+			flash_reply_json(response, 500,
+				"{\"ok\":false,\"error\":\"no_mem\"}\n", NULL);
+			return;
+		}
+		flash_reply_json(response, 200, json, json);
+		return;
+	}
+
+	flash_close_target(&tgt);
+	flash_reply_json(response, 400,
+		"{\"ok\":false,\"error\":\"bad_op\"}\n", NULL);
 }
 
 void flash_handler(enum httpd_uri_handler_status status,

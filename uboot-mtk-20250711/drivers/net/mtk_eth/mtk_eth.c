@@ -568,8 +568,12 @@ static int mtk_phy_probe(struct udevice *dev)
 	struct mtk_eth_priv *priv = dev_get_priv(dev);
 	struct phy_device *phydev;
 
+	printf("ethdiag: %s phy_probe gmac=%d phy_addr=%d interface=%d\n",
+	       dev->name, priv->gmac_id, priv->phy_addr, priv->phy_interface);
 	phydev = phy_connect(priv->mdio_bus, priv->phy_addr, dev,
 			     priv->phy_interface);
+	printf("ethdiag: %s phy_connect %s\n", dev->name,
+	       phydev ? "ok" : "fail");
 	if (!phydev)
 		return -ENODEV;
 
@@ -1227,6 +1231,9 @@ static int mtk_eth_probe(struct udevice *dev)
 	ulong iobase = pdata->iobase;
 	int ret;
 
+	printf("ethdiag: %s probe enter iobase=0x%lx gmac=%d interface=%d sw=%s\n",
+	       dev->name, iobase, priv->gmac_id, priv->phy_interface,
+	       priv->swname ? priv->swname : "none");
 	/* Frame Engine Register Base */
 	priv->fe_base = (void *)iobase;
 
@@ -1234,7 +1241,9 @@ static int mtk_eth_probe(struct udevice *dev)
 	priv->gmac_base = (void *)(iobase + GMAC_BASE);
 
 	/* MDIO register */
+	printf("ethdiag: %s mdio_register enter\n", dev->name);
 	ret = mtk_mdio_register(dev);
+	printf("ethdiag: %s mdio_register ret=%d\n", dev->name, ret);
 	if (ret)
 		return ret;
 
@@ -1247,9 +1256,12 @@ static int mtk_eth_probe(struct udevice *dev)
 				ARCH_DMA_MINALIGN);
 
 	/* Set MDC divider */
+	printf("ethdiag: %s mdc_init\n", dev->name);
 	mtk_eth_mdc_init(priv);
 
 	/* Set MAC mode */
+	printf("ethdiag: %s mac_init enter interface=%d\n",
+	       dev->name, priv->phy_interface);
 	if (priv->phy_interface == PHY_INTERFACE_MODE_USXGMII ||
 	    priv->phy_interface == PHY_INTERFACE_MODE_10GBASER ||
 	    priv->phy_interface == PHY_INTERFACE_MODE_XGMII)
@@ -1257,14 +1269,18 @@ static int mtk_eth_probe(struct udevice *dev)
 	else
 		ret = mtk_mac_init(priv);
 
+	printf("ethdiag: %s mac_init ret=%d\n", dev->name, ret);
 	if (ret)
 		return ret;
 
 	/* Probe phy if switch is not specified */
-	if (!priv->swname)
+	if (!priv->swname) {
+		printf("ethdiag: %s no switch, probe phy\n", dev->name);
 		return mtk_phy_probe(dev);
+	}
 
 	/* Initialize switch */
+	printf("ethdiag: %s switch_init %s\n", dev->name, priv->swname);
 	return mtk_switch_init(priv);
 }
 
@@ -1336,6 +1352,7 @@ static int mtk_eth_of_to_plat(struct udevice *dev)
 	}
 
 	priv->gmac_id = dev_read_u32_default(dev, "mediatek,gmac-id", 0);
+	printf("ethdiag: %s of_to_plat gmac=%d\n", dev->name, priv->gmac_id);
 
 	priv->mdc = 0;
 	subnode = ofnode_find_subnode(dev_ofnode(dev), "mdio");
@@ -1351,6 +1368,8 @@ static int mtk_eth_of_to_plat(struct udevice *dev)
 	/* Interface mode is required */
 	pdata->phy_interface = dev_read_phy_mode(dev);
 	priv->phy_interface = pdata->phy_interface;
+	printf("ethdiag: %s of_to_plat interface=%d\n",
+	       dev->name, priv->phy_interface);
 	if (pdata->phy_interface == PHY_INTERFACE_MODE_NA) {
 		printf("error: phy-mode is not set\n");
 		return -EINVAL;

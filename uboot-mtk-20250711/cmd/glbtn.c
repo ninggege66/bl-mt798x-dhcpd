@@ -307,6 +307,8 @@ static int do_glbtn(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[
 	key_env = env_get("glbtn_key");
 	if (!key_env)
 		key_env = "reset";
+	else if (!strcmp(key_env, "reset,wps,mesh"))
+		key_env = "reset";
 
 	gpio_label = env_get("glbtn_gpio");
 

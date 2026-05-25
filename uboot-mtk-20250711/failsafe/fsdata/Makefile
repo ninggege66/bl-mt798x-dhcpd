@@ -41,6 +41,10 @@ obj-$(CONFIG_WEBUI_FAILSAFE_FLASH) += flash.o
 FILE_flash.o := flash.html
 FSPATH_flash.o := flash.html
 
+obj-$(CONFIG_WEBUI_FAILSAFE_FLASH) += mac.o
+FILE_mac.o := mac.html
+FSPATH_mac.o := mac.html
+
 obj-y += flashing.o
 FILE_flashing.o := flashing.html
 FSPATH_flashing.o := flashing.html
@@ -96,6 +100,10 @@ FSPATH_env_js.o := env_js.js
 obj-$(CONFIG_WEBUI_FAILSAFE_FLASH) += flash_js.o
 FILE_flash_js.o := flash_js.js
 FSPATH_flash_js.o := flash_js.js
+
+obj-$(CONFIG_WEBUI_FAILSAFE_FLASH) += mac_js.o
+FILE_mac_js.o := mac_js.js
+FSPATH_mac_js.o := mac_js.js
 
 obj-$(CONFIG_WEBUI_FAILSAFE_I18N) += i18n.o
 FILE_i18n.o := i18n.js
