@@ -1,8 +1,8 @@
 const FACTORY_MAC_ITEMS = [
-    { name: "eth0", label: "2.5G Ethernet 1", offset: "0x04" },
-    { name: "eth1", label: "2.5G Ethernet 2", offset: "0x0a" },
-    { name: "wifi0", label: "Wi-Fi 1", offset: "0x24" },
-    { name: "wifi1", label: "Wi-Fi 2", offset: "0x2a" },
+    { name: "eth0", label: "2.5G Ethernet 1", offset: "0x24" },
+    { name: "eth1", label: "2.5G Ethernet 2", offset: "0x2a" },
+    { name: "wifi0", label: "Wi-Fi 1", offset: "0x04" },
+    { name: "wifi1", label: "Wi-Fi 2", offset: "0x0a" },
 ];
 
 function macSetStatus(message) {

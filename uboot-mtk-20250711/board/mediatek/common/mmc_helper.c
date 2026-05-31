@@ -608,6 +608,7 @@ static int backup_secondary_gpt(struct mmc *mmc, void *data,
 
 	/* Adjust secondary gpt.my_lba */
 	gpt.my_lba = cpu_to_le64(gpt.alternate_lba);
+	gpt.alternate_lba = cpu_to_le64(GPT_PRIMARY_PARTITION_TABLE_LBA);
 
 	/* Adjust secondary gpt.partition_entry_lba */
 	lastlba = (u64)mmc_get_blk_desc(mmc)->lba;
@@ -649,7 +650,9 @@ int mmc_write_gpt(u32 dev, int hwpart, size_t max_size, const void *data,
 	if (!mmc)
 		return -ENODEV;
 
-	adjust_gpt(mmc, (void *)data, size);
+	ret = adjust_gpt(mmc, (void *)data, size);
+	if (ret)
+		return ret;
 
 	ret = _mmc_write(mmc, 0, max_size, data, size, true);
 	if (ret)

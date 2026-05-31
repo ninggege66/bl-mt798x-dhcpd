@@ -44,7 +44,7 @@
 };
 
 &eth0 {
-	status = "okay";
+	status = "disabled";
 	pinctrl-names = "default";
 	pinctrl-0 = <&mdio0_pins>;
 	phy-mode = "2500base-x";

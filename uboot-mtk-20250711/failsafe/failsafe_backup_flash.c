@@ -1180,10 +1180,10 @@ struct factory_mac_item {
 };
 
 static const struct factory_mac_item factory_mac_items[FACTORY_MAC_COUNT] = {
-	{ "eth0", "2.5G Ethernet 1", 0x04 },
-	{ "eth1", "2.5G Ethernet 2", 0x0a },
-	{ "wifi0", "Wi-Fi 1", 0x24 },
-	{ "wifi1", "Wi-Fi 2", 0x2a },
+	{ "eth0", "2.5G Ethernet 1", 0x24 },
+	{ "eth1", "2.5G Ethernet 2", 0x2a },
+	{ "wifi0", "Wi-Fi 1", 0x04 },
+	{ "wifi1", "Wi-Fi 2", 0x0a },
 };
 
 static int factory_mac_rw(struct flash_target *t, u64 offset, u8 *mac, bool write)
