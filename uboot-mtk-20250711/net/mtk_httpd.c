@@ -667,6 +667,10 @@ static int httpd_handle_request(struct httpd_instance *inst,
 			/* move data if not aligned */
 			if (p != val->data) {
 				memmove((char *)val->data, p, val->size);
+			}
+
+			/* only append \0 for short strings to avoid out-of-bounds corruption for huge firmware */
+			if (val->size < 256) {
 				((char *)val->data)[val->size] = 0;
 			}
 		}

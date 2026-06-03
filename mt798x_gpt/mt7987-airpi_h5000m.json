@@ -6,18 +6,18 @@
 	},
 	"factory": {
 		"start": 9216,
-		"end": 17407
+		"end": 13311
 	},
 	"fip": {
-		"start": 17408,
+		"start": 13312,
 		"end": 21503
 	},
 	"kernel": {
 		"start": 21504,
-		"end": 87039
+		"end": 82943
 	},
 	"rootfs": {
-		"start": 87040,
+		"start": 82944,
 		"end": 15268830
 	}
 }
