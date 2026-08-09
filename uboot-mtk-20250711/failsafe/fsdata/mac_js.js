@@ -110,7 +110,7 @@ async function macSave() {
         macSetStatus(t("mac.error." + collected.error, collected.error));
         return;
     }
-    if (!confirm(t("mac.confirm.save"))) return;
+    if (!await appConfirm(t("mac.confirm.save"))) return;
     try {
         macSetStatus(t("flash.status.writing"));
         const formData = new FormData();

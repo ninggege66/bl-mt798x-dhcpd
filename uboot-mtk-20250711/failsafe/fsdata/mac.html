@@ -4,7 +4,7 @@
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Factory MAC Address</title>
+	<title>H5000M MAC Address</title>
 	<script src="/theme.js"></script>
 	<link rel="stylesheet" href="/style.css">
 	<script src="/i18n.js"></script>
@@ -26,55 +26,55 @@
 							<path d="M15 13h2"></path>
 						</svg>
 					</div>
-					<h1 data-i18n="mac.title">FACTORY MAC ADDRESS</h1>
-					<p data-i18n="mac.hint">Manage four binary MAC addresses in factory partition. The backend converts text MAC to binary bytes automatically.</p>
+					<h1 data-i18n="mac.title">H5000M MAC ADDRESS</h1>
+					<p data-i18n="mac.hint">Stable defaults are derived from the eMMC CID. Saving writes only the U-Boot environment and never changes factory calibration data.</p>
 				</div>
 				<div class="card-main">
 					<div id="mac_status" class="backup-range-hint"></div>
 					<div id="mac_table" class="backup-info">
 						<div class="form-row form-row-2">
 							<div class="field">
-								<label for="mac_eth0">2.5G Ethernet 1  factory 0x24  6 bytes</label>
+								<label for="mac_eth0">2.5G Ethernet 1</label>
 								<input id="mac_eth0" class="field-control" type="text" placeholder="02:00:00:00:00:01">
 							</div>
 							<div class="field">
-								<label>partition=factory offset=0x24 length=6</label>
+								<label>env=ethaddr</label>
 								<button type="button" class="button button-warn mac-random-one" data-mac-name="eth0" onclick="macRandomOne('eth0')" data-i18n="mac.action.random_one">Random</button>
 							</div>
 						</div>
 						<div class="form-row form-row-2">
 							<div class="field">
-								<label for="mac_eth1">2.5G Ethernet 2  factory 0x2a  6 bytes</label>
+								<label for="mac_eth1">2.5G Ethernet 2</label>
 								<input id="mac_eth1" class="field-control" type="text" placeholder="02:00:00:00:00:02">
 							</div>
 							<div class="field">
-								<label>partition=factory offset=0x2a length=6</label>
+								<label>env=eth1addr</label>
 								<button type="button" class="button button-warn mac-random-one" data-mac-name="eth1" onclick="macRandomOne('eth1')" data-i18n="mac.action.random_one">Random</button>
 							</div>
 						</div>
 						<div class="form-row form-row-2">
 							<div class="field">
-								<label for="mac_wifi0">Wi-Fi 1  factory 0x04  6 bytes</label>
+								<label for="mac_wifi0">Wi-Fi 1</label>
 								<input id="mac_wifi0" class="field-control" type="text" placeholder="02:00:00:00:00:03">
 							</div>
 							<div class="field">
-								<label>partition=factory offset=0x04 length=6</label>
+								<label>env=wifi0addr</label>
 								<button type="button" class="button button-warn mac-random-one" data-mac-name="wifi0" onclick="macRandomOne('wifi0')" data-i18n="mac.action.random_one">Random</button>
 							</div>
 						</div>
 						<div class="form-row form-row-2">
 							<div class="field">
-								<label for="mac_wifi1">Wi-Fi 2  factory 0x0a  6 bytes</label>
+								<label for="mac_wifi1">Wi-Fi 2</label>
 								<input id="mac_wifi1" class="field-control" type="text" placeholder="02:00:00:00:00:04">
 							</div>
 							<div class="field">
-								<label>partition=factory offset=0x0a length=6</label>
+								<label>env=wifi1addr</label>
 								<button type="button" class="button button-warn mac-random-one" data-mac-name="wifi1" onclick="macRandomOne('wifi1')" data-i18n="mac.action.random_one">Random</button>
 							</div>
 						</div>
 					</div>
 					<div class="form-actions">
-						<button id="mac_read_btn" type="button" class="button" onclick="macRead()" data-i18n="mac.action.read">Read factory MAC</button>
+						<button id="mac_read_btn" type="button" class="button" onclick="macRead()" data-i18n="mac.action.read">Read MAC</button>
 						<button id="mac_random_btn" type="button" class="button button-warn" onclick="macRandom()" data-i18n="mac.action.random">Random MAC</button>
 						<button id="mac_save_btn" type="button" class="button" onclick="macSave()" data-i18n="mac.action.save">Save MAC</button>
 					</div>

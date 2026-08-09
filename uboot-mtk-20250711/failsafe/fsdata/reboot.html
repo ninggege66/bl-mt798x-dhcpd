@@ -14,7 +14,7 @@
 			appInit('reboot');
 		}
 
-		function requestReboot(mode) {
+		async function requestReboot(mode) {
 			var status = document.getElementById('reboot_status');
 			var btnNormal = document.getElementById('btn_reboot');
 			var btnFailsafe = document.getElementById('btn_reboot_failsafe');
@@ -25,7 +25,7 @@
 			var statusKey = mode === 'failsafe' ? 'reboot.status.failsafe' : 'reboot.status.normal';
 			var url = mode === 'failsafe' ? '/reboot-failsafe' : '/reboot';
 
-			if (!confirm(t(confirmKey)))
+			if (!await appConfirm(t(confirmKey)))
 				return;
 
 			if (btnNormal) btnNormal.disabled = true;

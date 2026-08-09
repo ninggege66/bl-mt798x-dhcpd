@@ -34,6 +34,7 @@
 #define TX_TOTAL_BUF_SIZE	(NUM_TX_DESC * PKTSIZE_ALIGN)
 #define RX_TOTAL_BUF_SIZE	(NUM_RX_DESC * PKTSIZE_ALIGN)
 #define TOTAL_PKT_BUF_SIZE	(TX_TOTAL_BUF_SIZE + RX_TOTAL_BUF_SIZE)
+#define MTK_PHY_LINK_POLL_MS	250
 
 #define GDMA_FWD_TO_CPU \
 	(0x20000000 | \
@@ -100,6 +101,9 @@ struct mtk_eth_priv {
 	bool pn_swap;
 
 	struct phy_device *phydev;
+	ulong phy_link_poll;
+	bool phy_link_known;
+	bool phy_link_up;
 	ofnode phy_node;
 	int phy_interface;
 	int phy_addr;
@@ -561,6 +565,72 @@ static int mtk_phy_start(struct mtk_eth_priv *priv)
 	      (phydev->port == PORT_FIBRE) ? ", fiber mode" : "");
 
 	return 0;
+}
+
+static void mtk_phy_link_down(struct mtk_eth_priv *priv)
+{
+	if (priv->phy_interface == PHY_INTERFACE_MODE_USXGMII ||
+	    priv->phy_interface == PHY_INTERFACE_MODE_10GBASER ||
+	    priv->phy_interface == PHY_INTERFACE_MODE_XGMII)
+		mtk_gmac_rmw(priv, XGMAC_PORT_MCR(priv->gmac_id), 0,
+			     XGMAC_TRX_DISABLE);
+	else
+		mtk_phy_link_adjust(priv);
+}
+
+/* U-Boot normally samples the PHY only once from eth_start().  The failsafe
+ * HTTP server can run indefinitely, so poll the link without waiting for
+ * autonegotiation.  phy_startup() is called only after hardware reports link
+ * up, at which point it can safely collect speed/duplex and program the MAC.
+ */
+static void mtk_phy_link_poll(struct mtk_eth_priv *priv)
+{
+	int bmsr, ret;
+	bool link;
+
+	if (!priv->phydev || priv->force_mode || priv->swpriv)
+		return;
+	if (priv->phy_link_known &&
+	    get_timer(priv->phy_link_poll) < MTK_PHY_LINK_POLL_MS)
+		return;
+
+	priv->phy_link_poll = get_timer(0);
+	/* BMSR link is latched low; the second read returns current state. */
+	bmsr = phy_read(priv->phydev, MDIO_DEVAD_NONE, MII_BMSR);
+	if (bmsr >= 0)
+		bmsr = phy_read(priv->phydev, MDIO_DEVAD_NONE, MII_BMSR);
+	if (bmsr < 0)
+		return;
+
+	link = !!(bmsr & BMSR_LSTATUS);
+	if (priv->phy_link_known && link == priv->phy_link_up)
+		return;
+
+	priv->phy_link_known = true;
+	priv->phy_link_up = link;
+	if (!link) {
+		priv->phydev->link = 0;
+		mtk_phy_link_down(priv);
+		printf("%s: link down\n", priv->phydev->dev->name);
+		return;
+	}
+
+	ret = phy_startup(priv->phydev);
+	if (ret || !priv->phydev->link) {
+		priv->phy_link_up = false;
+		return;
+	}
+
+	if (priv->phy_interface == PHY_INTERFACE_MODE_USXGMII ||
+	    priv->phy_interface == PHY_INTERFACE_MODE_10GBASER ||
+	    priv->phy_interface == PHY_INTERFACE_MODE_XGMII)
+		mtk_xphy_link_adjust(priv);
+	else
+		mtk_phy_link_adjust(priv);
+
+	printf("%s: link up, %d Mbps, %s duplex\n", priv->phydev->dev->name,
+	       priv->phydev->speed,
+	       priv->phydev->duplex ? "full" : "half");
 }
 
 static int mtk_phy_probe(struct udevice *dev)
@@ -1096,6 +1166,9 @@ static int mtk_eth_start(struct udevice *dev)
 		ret = mtk_phy_start(priv);
 		if (ret)
 			return ret;
+		priv->phy_link_known = true;
+		priv->phy_link_up = priv->phydev->link;
+		priv->phy_link_poll = get_timer(0);
 	}
 
 	mtk_pdma_rmw(priv, PDMA_GLO_CFG_REG, 0,
@@ -1108,6 +1181,8 @@ static int mtk_eth_start(struct udevice *dev)
 static void mtk_eth_stop(struct udevice *dev)
 {
 	struct mtk_eth_priv *priv = dev_get_priv(dev);
+
+	priv->phy_link_known = false;
 
 	if (priv->swpriv) {
 		if (priv->swpriv->sw->mac_control)
@@ -1177,6 +1252,8 @@ static int mtk_eth_recv(struct udevice *dev, int flags, uchar **packetp)
 	struct mtk_rx_dma_v2 *rxd;
 	uchar *pkt_base;
 	u32 length;
+
+	mtk_phy_link_poll(priv);
 
 	rxd = priv->rx_ring_noc + idx * priv->soc->rxd_size;
 

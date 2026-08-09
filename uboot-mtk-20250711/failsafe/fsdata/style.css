@@ -2214,3 +2214,68 @@ body[data-page="settings"] .upload-hero {
     text-decoration: underline;
     outline: none;
 }
+
+/* Centered confirmation dialog used instead of the browser's top prompt. */
+.app-confirm-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(2, 8, 23, 0.62);
+    backdrop-filter: blur(3px);
+    animation: fade-in var(--anim-fast) var(--ease-out);
+}
+
+.app-confirm-dialog {
+    width: min(460px, calc(100vw - 40px));
+    padding: 26px;
+    border: 1px solid rgba(var(--primary-rgb), 0.32);
+    border-radius: var(--radius-lg);
+    background: var(--surface, #111c32);
+    color: var(--text);
+    box-shadow: var(--shadow-lg);
+    animation: help-modal-in var(--anim) var(--ease-spring);
+}
+
+.app-confirm-message {
+    line-height: 1.65;
+    font-size: 1rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.app-confirm-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.app-confirm-button {
+    min-width: 96px;
+    padding: 10px 18px;
+    border: 1px solid rgba(var(--primary-rgb), 0.4);
+    border-radius: var(--radius);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.app-confirm-cancel {
+    background: transparent;
+    color: var(--text);
+}
+
+.app-confirm-ok {
+    background: var(--primary);
+    color: #fff;
+}
+
+.app-confirm-button:hover,
+.app-confirm-button:focus-visible {
+    outline: 2px solid rgba(var(--primary-rgb), 0.45);
+    outline-offset: 2px;
+}

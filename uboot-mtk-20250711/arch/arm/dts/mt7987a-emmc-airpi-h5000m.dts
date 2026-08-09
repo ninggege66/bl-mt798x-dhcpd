@@ -7,4 +7,5 @@
 	model = "MediaTek MT7987 EMMC airpi H5000M";
 	compatible = "mediatek,mt7987", "mediatek,mt7987-emmc-rfb",
 			"mediatek,mt7987a";
+	hiveton,h5000m;
 };

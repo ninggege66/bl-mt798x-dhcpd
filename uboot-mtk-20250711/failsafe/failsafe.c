@@ -676,6 +676,8 @@ static void upload_handler(enum httpd_uri_handler_status status,
 	fw = httpd_request_find_value(request, "gpt");
 	if (fw) {
 		fw_type = FW_TYPE_GPT;
+		if (failsafe_validate_image(fw->data, fw->size, fw_type))
+			goto fail;
 		goto done;
 	}
 #endif

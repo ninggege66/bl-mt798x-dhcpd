@@ -140,8 +140,8 @@ function flashAlignInput(keepCaret) {
     flashRenderHexViews();
 }
 
-function flashFormatData() {
-    if (!confirm(t("flash.confirm.format"))) return;
+async function flashFormatData() {
+    if (!await appConfirm(t("flash.confirm.format"))) return;
     flashAlignInput(false);
     flashSetStatus(t("flash.status.formatted"))
 }
@@ -214,15 +214,16 @@ function flashParseBackupFilename(name) {
     start = parseInt(start[0], 16);
     end = parseInt(end[0], 16);
     if (!isFinite(start) || !isFinite(end) || end <= start) return null;
+    const markerIdx = name.lastIndexOf("__part_", rangeIdx);
     const mtdIdx = flashFindLastBefore(name, "_mtd_", rangeIdx);
     const mmcIdx = flashFindLastBefore(name, "_mmc_", rangeIdx);
     const stypeIdx = mtdIdx >= 0 && mmcIdx >= 0 ? (mtdIdx > mmcIdx ? mtdIdx : mmcIdx) : (mtdIdx >= 0 ? mtdIdx : mmcIdx);
     if (stypeIdx < 0) return null;
     const storage = stypeIdx === mtdIdx ? "mtd" : "mmc";
-    const seg = name.slice(stypeIdx + 5, rangeIdx);
+    const seg = markerIdx > stypeIdx ? name.slice(markerIdx + 7, rangeIdx) : name.slice(stypeIdx + 5, rangeIdx);
     if (!seg) return null;
     const parts = seg.split("_");
-    const target = parts[parts.length - 1];
+    const target = markerIdx > stypeIdx ? seg : parts[parts.length - 1];
     if (!target) return null;
     return { storage: storage, target: target, start: start, end: end }
 }
@@ -504,7 +505,7 @@ async function flashWrite() {
         alert(t("flash.error.no_data"));
         return;
     }
-    if (!confirm(t("flash.confirm.write"))) return;
+    if (!await appConfirm(t("flash.confirm.write"))) return;
     try {
         flashSetStatus(t("flash.status.writing"));
             const formData = new FormData();
@@ -537,9 +538,9 @@ async function flashErase() {
         alert(erasePlan.error);
         return;
     }
-    if (!confirm(t("flash.confirm.erase"))) return;
+    if (!await appConfirm(t("flash.confirm.erase"))) return;
     const confirmDetail = t("flash.confirm.erase_detail").replace("{device}", erasePlan.deviceName).replace("{detail}", erasePlan.detail);
-    if (!confirm(confirmDetail)) return;
+    if (!await appConfirm(confirmDetail)) return;
     try {
         flashSetStatus(t("flash.status.erasing"));
             const formData = new FormData();
@@ -634,7 +635,7 @@ async function flashRestore() {
         alert(t("flash.error.no_file"));
         return;
     }
-    if (!confirm(t("flash.confirm.restore"))) return;
+    if (!await appConfirm(t("flash.confirm.restore"))) return;
     try {
         backupFile = backupInput.files[0];
         totalSize = backupFile ? backupFile.size : 0;

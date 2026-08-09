@@ -29,6 +29,7 @@
 #endif
 
 #ifdef CONFIG_MTK_BOOTMENU_MMC
+#include "../board/mediatek/common/h5000m_mac.h"
 #include "../board/mediatek/common/mmc_helper.h"
 #endif
 
@@ -114,6 +115,8 @@ static int parse_u64_len(const char *s, u64 *out)
 
 	if (!strcasecmp(end, "k") || !strcasecmp(end, "kb") ||
 	    !strcasecmp(end, "kib")) {
+		if ((u64)v > ULLONG_MAX / 1024ULL)
+			return -ERANGE;
 		*out = (u64)v * 1024ULL;
 		return 0;
 	}
@@ -557,7 +560,7 @@ void backup_handler(enum httpd_uri_handler_status status,
 			str_sanitize_component(target_name);
 
 			snprintf(st->filename, sizeof(st->filename),
-				"backup_%s_%s_%s_0x%llx-0x%llx.bin",
+				"backup_%s_%s__part_%s_0x%llx-0x%llx.bin",
 				stype,
 				model[0] ? model : "device",
 				target_name,
@@ -786,6 +789,23 @@ static int flash_open_target(const char *storage_sel, const char *target_name,
 #else
 	return -ENODEV;
 #endif
+}
+
+static bool flash_target_is_protected(const struct flash_target *t,
+	const char *target_name)
+{
+	if (!t || !target_name)
+		return true;
+
+	/* Raw media and boot-critical/calibration partitions are read-only here.
+	 * Their dedicated upgrade paths perform format and size validation.
+	 */
+	if (!strcmp(target_name, "raw") || !strcasecmp(target_name, "factory") ||
+	    !strcmp(target_name, "u-boot-env") || !strcmp(target_name, "fip") ||
+	    !strcmp(target_name, "bl2") || !strcmp(target_name, "gpt"))
+		return true;
+
+	return false;
 }
 
 static int flash_parse_start_end(const char *start_s, const char *end_s,
@@ -1075,7 +1095,7 @@ static int flash_parse_backup_filename(const char *filename,
 	char *target, size_t target_sz,
 	u64 *start, u64 *end)
 {
-	const char *range, *dash, *stype_mtd, *stype_mmc, *stype;
+	const char *range, *dash, *marker, *stype_mtd, *stype_mmc, *stype;
 	char *range_end = NULL;
 	char tmp[128];
 	size_t seg_len;
@@ -1117,7 +1137,10 @@ static int flash_parse_backup_filename(const char *filename,
 	else
 		strlcpy(storage, "mmc", storage_sz);
 
-	stype += (stype == stype_mtd) ? 5 : 5;
+	stype += 5;
+	marker = flash_find_last_before(filename, "__part_", range);
+	if (marker && marker >= stype)
+		stype = marker + 7;
 	seg_len = (size_t)(range - stype);
 	if (!seg_len || seg_len >= sizeof(tmp))
 		return -EINVAL;
@@ -1126,7 +1149,7 @@ static int flash_parse_backup_filename(const char *filename,
 	tmp[seg_len] = '\0';
 
 	{
-		char *last = strrchr(tmp, '_');
+		char *last = marker ? NULL : strrchr(tmp, '_');
 		const char *name = last ? last + 1 : tmp;
 		if (!name || !name[0])
 			return -EINVAL;
@@ -1170,80 +1193,21 @@ static const char *flash_detect_op(struct httpd_request *request)
 	return NULL;
 }
 
-#define FACTORY_MAC_COUNT	4
-#define FACTORY_MAC_LEN		6
+#define FACTORY_MAC_COUNT	H5000M_MAC_COUNT
+#define FACTORY_MAC_LEN		H5000M_MAC_LEN
 
 struct factory_mac_item {
 	const char *name;
 	const char *label;
-	u64 offset;
+	const char *env_name;
 };
 
 static const struct factory_mac_item factory_mac_items[FACTORY_MAC_COUNT] = {
-	{ "eth0", "2.5G Ethernet 1", 0x24 },
-	{ "eth1", "2.5G Ethernet 2", 0x2a },
-	{ "wifi0", "Wi-Fi 1", 0x04 },
-	{ "wifi1", "Wi-Fi 2", 0x0a },
+	{ "eth0", "2.5G Ethernet 1", "ethaddr" },
+	{ "eth1", "2.5G Ethernet 2", "eth1addr" },
+	{ "wifi0", "Wi-Fi 1", "wifi0addr" },
+	{ "wifi1", "Wi-Fi 2", "wifi1addr" },
 };
-
-static int factory_mac_rw(struct flash_target *t, u64 offset, u8 *mac, bool write)
-{
-	if (!t || !mac || offset + FACTORY_MAC_LEN > t->size)
-		return -EINVAL;
-
-	if (t->src == BACKUP_SRC_MTD) {
-#ifdef CONFIG_MTD
-		if (write)
-			return flash_mtd_update_range(t->mtd, offset, mac, FACTORY_MAC_LEN);
-		{
-			size_t readsz = 0;
-			int ret = mtd_read_skip_bad(t->mtd, offset, FACTORY_MAC_LEN,
-				t->mtd->size - offset, &readsz, mac);
-
-			if (ret || readsz != FACTORY_MAC_LEN)
-				return ret ? ret : -EIO;
-			return 0;
-		}
-#else
-		return -ENODEV;
-#endif
-	}
-
-#ifdef CONFIG_MTK_BOOTMENU_MMC
-	{
-		u64 blk_start = offset & ~(u64)0x1ff;
-		u32 blk_off = (u32)(offset - blk_start);
-		u8 *buf;
-		int ret;
-
-		buf = malloc(512);
-		if (!buf)
-			return -ENOMEM;
-
-		ret = mmc_read_generic(CONFIG_MTK_BOOTMENU_MMC_DEV_INDEX, 0,
-			t->base + blk_start, buf, 512);
-		if (ret) {
-			free(buf);
-			return ret;
-		}
-
-		if (write) {
-			memcpy(buf + blk_off, mac, FACTORY_MAC_LEN);
-			ret = mmc_write_generic(CONFIG_MTK_BOOTMENU_MMC_DEV_INDEX, 0,
-				t->base + blk_start, FLASH_EDIT_MAX_WRITE,
-				buf, 512, true);
-			free(buf);
-			return ret;
-		}
-
-		memcpy(mac, buf + blk_off, FACTORY_MAC_LEN);
-		free(buf);
-		return 0;
-	}
-#else
-	return -ENODEV;
-#endif
-}
 
 static bool factory_mac_valid(const u8 *mac)
 {
@@ -1305,39 +1269,6 @@ static int factory_mac_parse(const char *text, u8 *mac)
 	return factory_mac_valid(mac) ? 0 : -EINVAL;
 }
 
-static void factory_mac_add(const u8 *base, int add, u8 *out)
-{
-	u32 nic;
-
-	memcpy(out, base, FACTORY_MAC_LEN);
-	nic = ((u32)base[3] << 16) | ((u32)base[4] << 8) | base[5];
-	nic = (nic + add) & 0xffffff;
-	out[0] = (out[0] | 0x02) & 0xfe;
-	out[3] = (nic >> 16) & 0xff;
-	out[4] = (nic >> 8) & 0xff;
-	out[5] = nic & 0xff;
-}
-
-static void factory_mac_generate(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN])
-{
-	u8 base[FACTORY_MAC_LEN];
-	ulong seed = get_timer(0);
-	int i;
-
-	base[0] = 0x02;
-	base[1] = 0x00;
-	base[2] = 0x00;
-	base[3] = (seed >> 16) & 0xff;
-	base[4] = (seed >> 8) & 0xff;
-	base[5] = seed & 0xff;
-
-	if (!base[3] && !base[4] && !base[5])
-		base[5] = 1;
-
-	for (i = 0; i < FACTORY_MAC_COUNT; i++)
-		factory_mac_add(base, i, macs[i]);
-}
-
 static bool factory_mac_duplicate(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN])
 {
 	int i, j;
@@ -1383,14 +1314,14 @@ static char *factory_mac_build_json(u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN],
 		factory_mac_to_text(macs[i], m[i], sizeof(m[i]));
 
 	pos += snprintf(json + pos, 1024 - pos,
-		"{\"ok\":true,\"partition\":\"factory\",\"generated\":%s,\"items\":[",
+		"{\"ok\":true,\"storage\":\"u-boot-env\",\"generated\":%s,\"items\":[",
 		generated ? "true" : "false");
 
 	for (i = 0; i < FACTORY_MAC_COUNT; i++) {
 		pos += snprintf(json + pos, 1024 - pos,
-			"%s{\"name\":\"%s\",\"label\":\"%s\",\"offset\":\"0x%llx\",\"length\":6,\"mac\":\"%s\"}",
+			"%s{\"name\":\"%s\",\"label\":\"%s\",\"env\":\"%s\",\"mac\":\"%s\"}",
 			i ? "," : "", factory_mac_items[i].name, factory_mac_items[i].label,
-			(unsigned long long)factory_mac_items[i].offset, m[i]);
+			factory_mac_items[i].env_name, m[i]);
 	}
 
 	snprintf(json + pos, 1024 - pos, "]}\n");
@@ -1402,10 +1333,8 @@ void mac_handler(enum httpd_uri_handler_status status,
 	struct httpd_response *response)
 {
 	struct httpd_form_value *opv;
-	struct flash_target tgt;
 	const char *op = NULL;
 	u8 macs[FACTORY_MAC_COUNT][FACTORY_MAC_LEN];
-	bool valid = true, generated = false;
 	char *json;
 	int i, ret;
 
@@ -1435,36 +1364,21 @@ void mac_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
-	ret = flash_open_target("auto", "factory", &tgt);
-	if (ret) {
+	if (!h5000m_mac_board()) {
 		flash_reply_json(response, 404,
-			"{\"ok\":false,\"error\":\"factory_not_found\"}\n", NULL);
+			"{\"ok\":false,\"error\":\"unsupported_board\"}\n", NULL);
 		return;
 	}
 
 	if (!strcmp(op, "read")) {
-		for (i = 0; i < FACTORY_MAC_COUNT; i++) {
-			ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], false);
-			if (ret || !factory_mac_valid(macs[i]))
-				valid = false;
+		ret = h5000m_mac_load(macs);
+		if (ret) {
+			flash_reply_json(response, 500,
+				"{\"ok\":false,\"error\":\"cid_read_failed\"}\n", NULL);
+			return;
 		}
 
-		if (!valid) {
-			factory_mac_generate(macs);
-			for (i = 0; i < FACTORY_MAC_COUNT; i++) {
-				ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], true);
-				if (ret) {
-					flash_close_target(&tgt);
-					flash_reply_json(response, 500,
-						"{\"ok\":false,\"error\":\"auto_write_failed\"}\n", NULL);
-					return;
-				}
-			}
-			generated = true;
-		}
-
-		json = factory_mac_build_json(macs, generated);
-		flash_close_target(&tgt);
+		json = factory_mac_build_json(macs, false);
 		if (!json) {
 			flash_reply_json(response, 500,
 				"{\"ok\":false,\"error\":\"no_mem\"}\n", NULL);
@@ -1480,7 +1394,6 @@ void mac_handler(enum httpd_uri_handler_status status,
 				httpd_request_find_value(request, factory_mac_items[i].name);
 
 			if (!v || !v->data || factory_mac_parse(v->data, macs[i])) {
-				flash_close_target(&tgt);
 				flash_reply_json(response, 400,
 					"{\"ok\":false,\"error\":\"invalid_mac\"}\n", NULL);
 				return;
@@ -1488,24 +1401,26 @@ void mac_handler(enum httpd_uri_handler_status status,
 		}
 
 		if (factory_mac_duplicate(macs)) {
-			flash_close_target(&tgt);
 			flash_reply_json(response, 400,
 				"{\"ok\":false,\"error\":\"duplicate_mac\"}\n", NULL);
 			return;
 		}
 
-		for (i = 0; i < FACTORY_MAC_COUNT; i++) {
-			ret = factory_mac_rw(&tgt, factory_mac_items[i].offset, macs[i], true);
-			if (ret) {
-				flash_close_target(&tgt);
+		ret = h5000m_mac_save(macs);
+		if (ret) {
+			if (ret == -EINVAL)
+				flash_reply_json(response, 400,
+					"{\"ok\":false,\"error\":\"invalid_mac\"}\n", NULL);
+			else if (ret == -EEXIST)
+				flash_reply_json(response, 409,
+					"{\"ok\":false,\"error\":\"env_set_failed\"}\n", NULL);
+			else
 				flash_reply_json(response, 500,
-					"{\"ok\":false,\"error\":\"write_failed\"}\n", NULL);
-				return;
-			}
+					"{\"ok\":false,\"error\":\"env_save_failed\"}\n", NULL);
+			return;
 		}
 
 		json = factory_mac_build_json(macs, false);
-		flash_close_target(&tgt);
 		if (!json) {
 			flash_reply_json(response, 500,
 				"{\"ok\":false,\"error\":\"no_mem\"}\n", NULL);
@@ -1515,7 +1430,6 @@ void mac_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
-	flash_close_target(&tgt);
 	flash_reply_json(response, 400,
 		"{\"ok\":false,\"error\":\"bad_op\"}\n", NULL);
 }
@@ -1594,7 +1508,7 @@ void flash_handler(enum httpd_uri_handler_status status,
 		if (!len || len > FLASH_EDIT_MAX_READ)
 			goto too_large;
 
-		ret = flash_open_target(storage_sel, target_name, &tgt);
+	ret = flash_open_target(storage_sel, target_name, &tgt);
 		if (ret)
 			goto bad_target;
 
@@ -1703,7 +1617,13 @@ void flash_handler(enum httpd_uri_handler_status status,
 			goto bad_target;
 		}
 
-		if (start + len > tgt.size) {
+		if (flash_target_is_protected(&tgt, target_name)) {
+			flash_close_target(&tgt);
+			free(buf);
+			goto protected_target;
+		}
+
+		if (start > tgt.size || len > tgt.size - start) {
 			flash_close_target(&tgt);
 			free(buf);
 			goto bad_range;
@@ -1796,6 +1716,10 @@ void flash_handler(enum httpd_uri_handler_status status,
 		ret = flash_open_target(storage_sel, target_name, &tgt);
 		if (ret)
 			goto bad_target;
+		if (flash_target_is_protected(&tgt, target_name)) {
+			flash_close_target(&tgt);
+			goto protected_target;
+		}
 
 		if (end > tgt.size) {
 			flash_close_target(&tgt);
@@ -1861,6 +1785,10 @@ void flash_handler(enum httpd_uri_handler_status status,
 		ret = flash_open_target(storage_sel, target_name, &tgt);
 		if (ret)
 			goto bad_target;
+		if (flash_target_is_protected(&tgt, target_name)) {
+			flash_close_target(&tgt);
+			goto protected_target;
+		}
 
 		if (startv && endv && startv->data && startv->data[0] &&
 		    endv && endv->data && endv->data[0]) {
@@ -1923,6 +1851,11 @@ void flash_handler(enum httpd_uri_handler_status status,
 bad_req:
 	flash_reply_json(response, 400,
 		"{\"ok\":false,\"error\":\"bad_request\"}\n", NULL);
+	return;
+
+protected_target:
+	flash_reply_json(response, 403,
+		"{\"ok\":false,\"error\":\"protected_target\"}\n", NULL);
 	return;
 bad_target:
 	flash_reply_json(response, 404,

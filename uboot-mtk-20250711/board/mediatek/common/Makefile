@@ -30,6 +30,7 @@ obj-$(CONFIG_MTK_BOOTMENU_MTD) += bootmenu_mtd.o
 obj-$(CONFIG_MTK_BOOTMENU_UBI) += bootmenu_ubi.o
 obj-$(CONFIG_MTK_BOOTMENU_MTD_LEGACY) += bootmenu_mtd_legacy.o
 obj-$(CONFIG_MTK_BOOTMENU_MMC) += bootmenu_mmc.o
+obj-$(CONFIG_MTK_BOOTMENU_MMC) += h5000m_mac.o
 obj-$(CONFIG_MTK_BOOTMENU_SNOR_EMMC) += bootmenu_snor_emmc.o
 
 obj-$(CONFIG_MTK_BSPCONF_SUPPORT) += bsp_conf.o cmd_bspconf.o

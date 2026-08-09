@@ -10,6 +10,7 @@
 #include "colored_print.h"
 #include "mmc_helper.h"
 #include "bsp_conf.h"
+#include "h5000m_mac.h"
 
 static const struct data_part_entry mmc_parts[] = {
 	{
@@ -72,6 +73,7 @@ static const struct data_part_entry mmc_parts[] = {
 		.name = "Factory",
 		.abbr = "factory",
 		.env_name = "bootfile.factory",
+		.validate = generic_mmc_validate_factory,
 		.write = generic_mmc_write_factory,
 	},
 #ifdef CONFIG_MTK_DUAL_BOOT_EMERG_IMAGE_UPGRADE
@@ -87,12 +89,14 @@ static const struct data_part_entry mmc_parts[] = {
 		.name = "Single image",
 		.abbr = "simg",
 		.env_name = "bootfile.simg",
+		.validate = generic_mmc_validate_simg,
 		.write = generic_mmc_write_simg,
 	},
 	{
 		.name = "Partition table",
 		.abbr = "gpt",
 		.env_name = "bootfile.gpt",
+		.validate = generic_mmc_validate_gpt,
 		.write = generic_mmc_write_gpt,
 	}
 };
@@ -215,9 +219,17 @@ int board_save_bsp_conf(const struct mtk_bsp_conf_data *bspconf, uint32_t index)
 
 int board_late_init(void)
 {
+	int ret;
+
 	if (IS_ENABLED(CONFIG_MTK_BSPCONF_SUPPORT)) {
 		generic_mmc_import_bsp_conf();
 		import_bsp_conf_bl2(CONFIG_TEXT_BASE);
+	}
+
+	if (h5000m_mac_board()) {
+		ret = h5000m_mac_ensure_env();
+		if (ret)
+			printf("Warning: failed to derive H5000M MAC addresses: %d\n", ret);
 	}
 
 	return 0;

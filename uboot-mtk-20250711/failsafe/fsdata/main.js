@@ -67,6 +67,63 @@ function t(key, fallback) {
     return I18N[languageCode]?.[key] ?? I18N.en?.[key] ?? defaultValue;
 }
 
+/* Promise-based replacement for the browser confirm(), centered in the UI. */
+function appConfirm(message) {
+    return new Promise(function (resolve) {
+        const previous = document.querySelector(".app-confirm-backdrop");
+        if (previous) previous.remove();
+
+        const backdrop = document.createElement("div");
+        backdrop.className = "app-confirm-backdrop";
+        backdrop.setAttribute("role", "presentation");
+
+        const dialog = document.createElement("div");
+        dialog.className = "app-confirm-dialog";
+        dialog.setAttribute("role", "dialog");
+        dialog.setAttribute("aria-modal", "true");
+
+        const textNode = document.createElement("div");
+        textNode.className = "app-confirm-message";
+        textNode.textContent = message || "";
+
+        const actions = document.createElement("div");
+        actions.className = "app-confirm-actions";
+        const cancelButton = document.createElement("button");
+        cancelButton.type = "button";
+        cancelButton.className = "app-confirm-button app-confirm-cancel";
+        cancelButton.textContent = t("common.cancel", "Cancel");
+        const confirmButton = document.createElement("button");
+        confirmButton.type = "button";
+        confirmButton.className = "app-confirm-button app-confirm-ok";
+        confirmButton.textContent = t("common.confirm", "Confirm");
+
+        let settled = false;
+        function finish(result) {
+            if (settled) return;
+            settled = true;
+            document.removeEventListener("keydown", onKeyDown);
+            backdrop.remove();
+            resolve(result);
+        }
+        function onKeyDown(event) {
+            if (event.key === "Escape") finish(false);
+            if (event.key === "Enter") finish(true);
+        }
+
+        cancelButton.addEventListener("click", function () { finish(false); });
+        confirmButton.addEventListener("click", function () { finish(true); });
+        backdrop.addEventListener("click", function (event) {
+            if (event.target === backdrop) finish(false);
+        });
+        actions.append(cancelButton, confirmButton);
+        dialog.append(textNode, actions);
+        backdrop.appendChild(dialog);
+        document.body.appendChild(backdrop);
+        document.addEventListener("keydown", onKeyDown);
+        cancelButton.focus();
+    });
+}
+
 function applyI18n(rootNode) {
     const scope = rootNode || document;
     const enabled = isI18nEnabled() && isI18nAvailable();

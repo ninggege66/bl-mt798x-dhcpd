@@ -75,7 +75,7 @@ function envInit() {
             alert(t("env.error.no_name"));
             return;
         }
-        if (!confirm(t("env.confirm.delete") + " " + nameInput.value + " ?"))
+        if (!await appConfirm(t("env.confirm.delete") + " " + nameInput.value + " ?"))
             return;
         try {
             const formData = new FormData();
@@ -95,7 +95,7 @@ function envInit() {
     };
 
     window.envReset = async function () {
-        if (!confirm(t("env.confirm.reset")))
+        if (!await appConfirm(t("env.confirm.reset")))
             return;
         try {
             setStatus(t("env.status.saving"));
@@ -117,7 +117,7 @@ function envInit() {
             alert(t("env.error.no_file"));
             return;
         }
-        if (!confirm(t("env.confirm.restore")))
+        if (!await appConfirm(t("env.confirm.restore")))
             return;
         try {
             const formData = new FormData();

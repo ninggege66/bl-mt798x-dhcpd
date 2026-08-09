@@ -9,6 +9,7 @@
 #include <linux/sizes.h>
 #include <linux/string.h>
 #include <u-boot/crc.h>
+#include <part_efi.h>
 
 #include "bootmenu_common.h"
 #include "colored_print.h"
@@ -302,6 +303,9 @@ int generic_mmc_write_simg(void *priv, const struct data_part_entry *dpe,
 {
 	int ret;
 
+	if (!data || size < GPT_MAX_SIZE)
+		return -EINVAL;
+
 	/* Write data without GPT */
 	ret = mmc_write_generic(MMC_DEV_INDEX, 0, GPT_MAX_SIZE, 0,
 				data + GPT_MAX_SIZE, size - GPT_MAX_SIZE, true);
@@ -323,6 +327,81 @@ int generic_mmc_write_factory(void *priv, const struct data_part_entry *dpe,
 			      const void *data, size_t size)
 {
 	return write_mmc_part("factory", data, size, true);
+}
+
+int generic_mmc_validate_gpt(void *priv, const struct data_part_entry *dpe,
+			     const void *data, size_t size)
+{
+	static const struct {
+		const char *name;
+		u64 first, last;
+	} expected[] = {
+		{ "u-boot-env", 0x2000, 0x23ff },
+		{ "factory",    0x2400, 0x33ff },
+		{ "fip",        0x3400, 0x53ff },
+		{ "kernel",     0x5400, 0x143ff },
+		{ "rootfs",     0x14400, 0xe8fbde },
+	};
+	struct mmc *mmc;
+	struct blk_desc *desc;
+	const gpt_header *hdr;
+	const gpt_entry *entries;
+	int i, j;
+
+	if (!data || size != GPT_MAX_SIZE)
+		return -EINVAL;
+	mmc = _mmc_get_dev(MMC_DEV_INDEX, 0, false);
+	desc = mmc ? mmc_get_blk_desc(mmc) : NULL;
+	if (!desc || is_valid_gpt_buf(desc, (void *)data))
+		return -EBADMSG;
+
+	hdr = data + GPT_PRIMARY_PARTITION_TABLE_LBA * desc->blksz;
+	entries = data + le64_to_cpu(hdr->partition_entry_lba) * desc->blksz;
+	if (le32_to_cpu(hdr->num_partition_entries) < ARRAY_SIZE(expected))
+		return -EBADMSG;
+
+	for (i = 0; i < ARRAY_SIZE(expected); i++) {
+		for (j = 0; expected[i].name[j]; j++)
+			if (le16_to_cpu(entries[i].partition_name[j]) != expected[i].name[j])
+				return -EBADMSG;
+		if (le16_to_cpu(entries[i].partition_name[j]) ||
+		    le64_to_cpu(entries[i].starting_lba) != expected[i].first ||
+		    le64_to_cpu(entries[i].ending_lba) != expected[i].last)
+			return -EBADMSG;
+	}
+
+	return 0;
+}
+
+int generic_mmc_validate_simg(void *priv, const struct data_part_entry *dpe,
+			      const void *data, size_t size)
+{
+	if (!data || size <= GPT_MAX_SIZE)
+		return -EINVAL;
+
+	return generic_mmc_validate_gpt(priv, dpe, data, GPT_MAX_SIZE);
+}
+
+int generic_mmc_validate_factory(void *priv, const struct data_part_entry *dpe,
+				 const void *data, size_t size)
+{
+	u64 part_size;
+	const u8 *p = data;
+	size_t i;
+	bool any_nonzero = false, any_nonff = false;
+
+	if (!data || mmc_read_part_size(MMC_DEV_INDEX, 0, "factory", &part_size) ||
+	    size != part_size)
+		return -EINVAL;
+
+	for (i = 0; i < size; i++) {
+		any_nonzero |= p[i] != 0;
+		any_nonff |= p[i] != 0xff;
+		if (any_nonzero && any_nonff)
+			return 0;
+	}
+
+	return -EBADMSG;
 }
 
 int generic_mmc_validate_fw(void *priv, const struct data_part_entry *dpe,

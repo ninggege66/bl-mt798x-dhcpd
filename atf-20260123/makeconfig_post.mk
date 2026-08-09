@@ -15,7 +15,7 @@ DEFCONFIG := $(KCONFIG_DIR)/defconfig.py
 
 TOP_CONFIG := $(CURDIR)/Config.in
 
-PYTHON := $(shell which python)
+PYTHON := $(shell command -v python3 2>/dev/null || command -v python 2>/dev/null)
 
 check_python:
 ifeq ($(PYTHON),)

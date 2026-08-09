@@ -15,12 +15,45 @@
 #include <errno.h>
 #include <malloc.h>
 #include <linux/kernel.h>
+#include <linux/ctype.h>
 #include <linux/string.h>
 #include <net/mtk_httpd.h>
 
 #include "failsafe_internal.h"
 
 #define ENV_NAME_MAX_LEN 128
+
+static bool failsafe_env_name_valid(const char *name)
+{
+	const unsigned char *p = (const unsigned char *)name;
+
+	if (!p || !*p)
+		return false;
+	for (; *p; p++)
+		if (!(isalnum(*p) || *p == '_' || *p == '-'))
+			return false;
+	return true;
+}
+
+static bool failsafe_env_name_protected(const char *name)
+{
+	static const char * const exact[] = {
+		"bootcmd", "bootargs", "stdin", "stdout", "stderr",
+		"loadaddr", "fileaddr", "fdtcontroladdr", "ethact",
+		"ethaddr", "eth1addr", "wifi0addr", "wifi1addr",
+		"mtdids", "mtdparts", "mtd_layout", "mtd_layout_label",
+	};
+	int i;
+
+	if (!failsafe_env_name_valid(name))
+		return true;
+	for (i = 0; i < ARRAY_SIZE(exact); i++)
+		if (!strcmp(name, exact[i]))
+			return true;
+	if (!strncmp(name, "bootmenu_", 9) || !strncmp(name, "bootfile", 8))
+		return true;
+	return false;
+}
 
 #ifdef CONFIG_WEBUI_FAILSAFE_ENV_CUSTOM_ENV
 #define CUSTOM_ENV_LOADED_FLAG "failsafe_custom_env_loaded"
@@ -301,6 +334,12 @@ void env_set_handler(enum httpd_uri_handler_status status,
 		failsafe_http_reply_text(response, 400, "bad value");
 		return;
 	}
+	if (failsafe_env_name_protected(name)) {
+		free(name);
+		free(value);
+		failsafe_http_reply_text(response, 403, "protected variable");
+		return;
+	}
 
 	ret = env_set(name, value);
 	if (!ret)
@@ -338,6 +377,11 @@ void env_unset_handler(enum httpd_uri_handler_status status,
 		ENV_NAME_MAX_LEN, false);
 	if (ret) {
 		failsafe_http_reply_text(response, 400, "bad name");
+		return;
+	}
+	if (failsafe_env_name_protected(name)) {
+		free(name);
+		failsafe_http_reply_text(response, 403, "protected variable");
 		return;
 	}
 
@@ -385,9 +429,6 @@ void env_restore_handler(enum httpd_uri_handler_status status,
 	struct httpd_request *request,
 	struct httpd_response *response)
 {
-	struct httpd_form_value *fw;
-	int ret;
-
 	if (status != HTTP_CB_NEW)
 		return;
 
@@ -396,22 +437,9 @@ void env_restore_handler(enum httpd_uri_handler_status status,
 		return;
 	}
 
-	fw = httpd_request_find_value(request, "envfile");
-	if (!fw || !fw->data || fw->size < sizeof(env_t)) {
-		failsafe_http_reply_text(response, 400, "bad file");
-		return;
-	}
-
-	ret = env_import((const char *)fw->data, 1, 0);
-	if (!ret)
-		failsafe_env_prepare();
-	if (!ret)
-		ret = env_save();
-
-	if (ret) {
-		failsafe_http_reply_text(response, 500, "restore failed");
-		return;
-	}
-
-	failsafe_http_reply_text(response, 200, "ok");
+	/* Importing an opaque environment can replace boot commands and storage
+	 * layout. Keep export for diagnostics, but require serial recovery for
+	 * full imports.
+	 */
+	failsafe_http_reply_text(response, 403, "environment import disabled");
 }

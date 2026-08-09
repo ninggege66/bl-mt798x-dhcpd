@@ -27,6 +27,33 @@ struct squashfs_super_block {
 	u64 bytes_used;
 };
 
+static bool verify_tar_rootfs(const void *rootfs, size_t rootfs_size)
+{
+	struct squashfs_super_block sb;
+
+	if (!rootfs || rootfs_size < sizeof(sb)) {
+		printf("Error: TAR rootfs is missing or truncated\n");
+		return false;
+	}
+
+	/* TAR members are not guaranteed to be naturally aligned. */
+	memcpy(&sb, rootfs, sizeof(sb));
+	if (sb.s_magic != SQUASHFS_MAGIC) {
+		printf("Error: TAR rootfs is not a SquashFS image\n");
+		return false;
+	}
+
+	if (sb.bytes_used < sizeof(sb) || sb.bytes_used > rootfs_size) {
+		printf("Error: Invalid SquashFS size (0x%llx used, 0x%zx available)\n",
+		       (unsigned long long)sb.bytes_used, rootfs_size);
+		return false;
+	}
+
+	printf("   SquashFS rootfs: 0x%llx bytes, header valid\n",
+	       (unsigned long long)sb.bytes_used);
+	return true;
+}
+
 /**
  * fit_record_hashes() - Get all supported hashes from image node
  *
@@ -477,8 +504,14 @@ bool verify_image_ram(const void *data, size_t size, u32 block_size,
 		if (!verify_rootfs)
 			return true;
 
-		return verify_rootfs_fit(kernel_data, rootfs_data, rootfs_size,
-					 rootfs_hashes);
+		/* Standard OpenWrt eMMC sysupgrade-tar keeps rootfs as a
+		 * separate TAR member and does not add a /rootfs hash node to
+		 * the kernel FIT.  Verify the FIT's own hashes above, then
+		 * validate the standalone SquashFS bounds here.
+		 */
+		if (rootfs_hashes)
+			memset(rootfs_hashes, 0, sizeof(*rootfs_hashes));
+		return verify_tar_rootfs(rootfs_data, rootfs_size);
 
 	}
 
