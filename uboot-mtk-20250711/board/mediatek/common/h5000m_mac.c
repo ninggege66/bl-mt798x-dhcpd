@@ -4,6 +4,7 @@
 #include <env.h>
 #include <mmc.h>
 #include <net.h>
+#include <linux/libfdt.h>
 #include <u-boot/sha256.h>
 
 #include "h5000m_mac.h"
@@ -76,6 +77,7 @@ int h5000m_mac_ensure_env(void)
 {
 	u8 macs[H5000M_MAC_COUNT][H5000M_MAC_LEN];
 	u8 current[H5000M_MAC_LEN];
+	bool changed = false;
 	int i, ret;
 
 	ret = h5000m_mac_defaults(macs);
@@ -89,9 +91,13 @@ int h5000m_mac_ensure_env(void)
 		ret = eth_env_set_enetaddr(h5000m_mac_env[i], macs[i]);
 		if (ret)
 			return ret;
+		changed = true;
 	}
 
-	return 0;
+	/* Persist the CID-derived defaults once.  Subsequent boots do not write
+	 * the eMMC again unless the user explicitly changes an address.
+	 */
+	return changed ? env_save() : 0;
 }
 
 int h5000m_mac_save(const u8 macs[H5000M_MAC_COUNT][H5000M_MAC_LEN])
@@ -114,4 +120,37 @@ int h5000m_mac_save(const u8 macs[H5000M_MAC_COUNT][H5000M_MAC_LEN])
 	}
 
 	return env_save();
+}
+
+int h5000m_mac_fixup_fdt(void *fdt)
+{
+	static const char * const props[H5000M_MAC_COUNT] = {
+		"h5000m,lan-mac-address",
+		"h5000m,wan-mac-address",
+		"h5000m,wifi0-mac-address",
+		"h5000m,wifi1-mac-address",
+	};
+	u8 macs[H5000M_MAC_COUNT][H5000M_MAC_LEN];
+	int chosen, i, ret;
+
+	if (!h5000m_mac_board())
+		return 0;
+
+	ret = h5000m_mac_load(macs);
+	if (ret)
+		return ret;
+
+	chosen = fdt_path_offset(fdt, "/chosen");
+	if (chosen < 0)
+		return chosen;
+
+	for (i = 0; i < H5000M_MAC_COUNT; i++) {
+		ret = fdt_setprop(fdt, chosen, props[i], macs[i],
+				  H5000M_MAC_LEN);
+		if (ret)
+			return ret;
+	}
+
+	printf("H5000M: passed LAN/WAN/Wi-Fi MAC addresses to Linux\n");
+	return 0;
 }

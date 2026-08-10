@@ -12,6 +12,7 @@
 #include <linux/errno.h>
 #include <linux/libfdt.h>
 #include "rootdisk.h"
+#include "h5000m_mac.h"
 
 static char media[64];
 
@@ -30,6 +31,12 @@ int ft_system_setup(void *blob, struct bd_info *bd)
 	const u32 *media_handle_p;
 	int chosen, len, ret;
 	u32 media_handle;
+
+	ret = h5000m_mac_fixup_fdt(blob);
+	if (ret) {
+		printf("Warning: failed to pass H5000M MAC addresses: %d\n", ret);
+		return ret;
+	}
 
 #ifdef CONFIG_MTK_ROOTDISK_OVERRIDE
 	raw_media = CONFIG_MTK_ROOTDISK_OVERRIDE;
